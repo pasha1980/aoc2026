@@ -18,7 +18,6 @@ countSquares lines =
 hasRestOfASquare::(Int, Int) -> (Int, Int) -> [(Int, Int)] -> Bool
 hasRestOfASquare a b allPositions =
   let
-    filtered = filter (\x -> a /= x && b /= x) allPositions
     thirdPos = applyDiff b $ rotateDiff $ diffPos a b
     fourthPos = applyDiff thirdPos $ rotateDiff $ diffPos b thirdPos
   in
