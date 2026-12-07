@@ -1,11 +1,5 @@
 -- did not worked out :((((
--- maybe I need also to notice cases when, let's say
--- X is between A and B
--- B is 4,2 from X
--- A is 1,0
--- so assume X = (between A (4,2) * A)
--- I'm not sure I'm handling it
--- But I don't have much time
+-- maybe I need also to notice some additional cases
 
 import qualified Data.Map as M
 import Debug.Trace (traceShowId, traceShow)
@@ -20,7 +14,7 @@ main :: IO ()
 main = do
   input <- getContents
   searchFor <- getArgs
-  print $ (find (last searchFor) . interconnect . parse . lines) input
+  print $ (find (last searchFor) . parse . lines) input
   -- print $ getInstructions (last searchFor) $ parse $ lines input
 
 find :: String -> M.Map String [Instruction] -> Maybe Point
@@ -49,19 +43,7 @@ find key iMap =
         findKey key iMap _ [] = traceShow ("not found: " ++ key ++ " " ++ (show $ getInstructions key iMap)) Nothing
 
 getInstructions :: String -> M.Map String [Instruction] -> [Instruction]
-getInstructions key iMap =
-  let directInstructions = M.findWithDefault [] key iMap
-  in sort $ nub $ (++) directInstructions $ getIndirectInstructions directInstructions iMap
-
-getIndirectInstructions directInstructions iMap =
-  go iMap directInstructions []
-  where go iMap ((Between keyA keyB):xs) acc =
-          let indirectInstructions = filter (/= (Between keyB keyA)) $ filter (/= (Between keyA keyB)) $ concat $ M.elems $ M.filter (\val -> ((Between keyA keyB) `elem` val) || (Between keyB keyA) `elem` val) iMap
-          in go iMap (xs ++ (nub $ indirectInstructions \\ acc)) ((Between keyA keyB):(Between keyB keyA):acc)
-        go iMap (x:xs) acc =
-          let indirectInstructions = filter (/= x) $ concat $ M.elems $ M.filter (\val -> x `elem` val) iMap
-          in go iMap (xs ++ (nub $ indirectInstructions \\ acc)) (x:acc)
-        go _ [] acc = acc
+getInstructions = M.findWithDefault []
 
 addDiff :: Maybe Point -> Maybe Point -> Maybe Point
 addDiff (Just (x, y)) (Just (dx, dy)) = Just (x+dx, y+dy)
@@ -79,18 +61,66 @@ twiceAfter _ _ = Nothing
 
 parse :: [String] -> M.Map String [Instruction]
 parse lines =
-  M.map nub $ go (map words lines) $ M.fromList []
+  M.map (sort . nub) $ withGuesses $ withIndirectInstructions $ go (map words lines) $ M.fromList []
   where go ((key:"is":"at":coord:_):xs) acc = go xs $ addToMap key (At $ parsePoint coord) acc
         go ((key:"is":coord:"from":keyA:_):xs) acc = go xs $ addToMap key (From keyA $ parsePoint coord) acc
         go ((key:"is":"between":keyA:"and":keyB:_):xs) acc = go xs $ addToMap key (Between keyA keyB) acc
         go (_:xs) acc = go xs acc
         go [] acc = acc
 
+
+withIndirectInstructions iMap =
+  M.map (\directInstructions -> go iMap directInstructions []) iMap
+  where go iMap (x:xs) acc =
+          let indirectInstructions = filter (/= x) $ concat $ M.elems $ M.filter (\val -> x `elem` val) iMap
+          in go iMap (xs ++ (nub $ indirectInstructions \\ acc)) (x:acc)
+        go _ [] acc = acc
+
+withGuesses :: M.Map String [Instruction] -> M.Map String [Instruction]
+withGuesses iMap =
+  let
+    guesses1 = M.elems $ M.mapWithKey guessFor1 iMap
+    guesses2 = M.elems $ M.mapWithKey guessFor2 iMap
+  in M.unionsWith (++) $ [iMap] ++ guesses1 ++ guesses2
+
+guessFor1 :: String -> [Instruction] -> M.Map String [Instruction]
+guessFor1 key instructions =
+  go key instructions $ M.fromList []
+  where go key ((Between a b):rest) acc = go key rest $ M.insertWith (++) key [(Between b a)] acc
+        go key (_:rest) acc = go key rest acc
+        go key [] acc = acc
+
+guessFor2 :: String -> [Instruction] -> M.Map String [Instruction]
+guessFor2 key instructions =
+  go key [(x, y) | x <- instructions, y <- instructions] $ M.fromList []
+  where go key (((From x distance), (Between a b)):rest) acc =
+          go key rest $ if x == a
+                        then M.insertWith (++) b [(From key distance), (From x $ twicePoint distance)]
+                             $ M.insertWith (++) x [(From b $ twicePoint $ reversePoint distance)]
+                             $ acc
+                        else acc
+        go key (((From x distance), (TwiceAfter a b)):rest) acc =
+          go key rest $ if x == b
+                        then M.insertWith (++) a [(From x $ reversePoint distance)]
+                             $ M.insertWith (++) x [(From a distance)]
+                             $ M.insertWith (++) key [(From a $ twicePoint distance)]
+                             $ acc
+                        else if x == a
+                             then M.insertWith (++) key [(From b $ halfPoint distance)]
+                                  $ M.insertWith (++) b [(From x $ halfPoint distance), (From key $ reversePoint $ halfPoint distance)]
+                                  $ M.insertWith (++) x [(From b $ reversePoint $ halfPoint distance)]
+                                  $ acc
+                             else acc
+        -- go key (((From a aDist), (From b bDist)):rest) acc =
+        --   go key rest $
+        go key (_:rest) acc = go key rest acc
+        go _ [] acc = acc
+
 addToMap :: String -> Instruction -> M.Map String [Instruction] -> M.Map String [Instruction]
 addToMap key (At point) acc = M.insertWith (++) key [(At point)] acc
 addToMap key (From keyA point) acc =
   M.insertWith (++) key [(From keyA point)]
-  $ M.insertWith (++) keyA [(From key (reverseDiff point))]
+  $ M.insertWith (++) keyA [(From key (reversePoint point))]
   $ acc
 addToMap key (Between keyA keyB) acc =
   M.insertWith (++) key [(Between keyA keyB)]
@@ -98,8 +128,14 @@ addToMap key (Between keyA keyB) acc =
   $ M.insertWith (++) keyB [(TwiceAfter keyA key)]
   $ acc
 
-reverseDiff :: Point -> Point
-reverseDiff (dx, dy) = (-dx, -dy)
+halfPoint :: Point -> Point
+halfPoint (x, y) = (x `div` 2, y `div` 2)
+
+twicePoint :: Point -> Point
+twicePoint (x, y) = (2*x, 2*y)
+
+reversePoint :: Point -> Point
+reversePoint (dx, dy) = (-dx, -dy)
 
 parsePoint :: String -> Point
 parsePoint s = coordListToPoint $ map parseSigned $ words [if c == ',' then ' ' else c | c <- s]
