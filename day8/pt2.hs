@@ -25,9 +25,5 @@ reference seed num =
 firstInStep :: String -> Int -> Int
 firstInStep seed step = (length seed) + (step * (step - 1) `div` 2) + 1
 
-referenceList :: String -> Int -> [Either Int Char]
-referenceList seed limit =
-	(map Right seed) ++ (map Left $ concat $ map snd $ zipWith (\n x -> (n, (reverse [(x-n+1)..x]))) [1..limit] [0,2..])
-
 stepN :: Int -> Int
 stepN base = (ceiling $ sqrt $ fromIntegral $ 8 * base + 1) `div` 2
